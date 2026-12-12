@@ -28,3 +28,5 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- Site images are Lovable CDN assets (src/assets/*.asset.json) loaded via import.meta.glob in src/components/esplendor-data.ts; why: work in preview and published without binaries in repo.
