@@ -1,9 +1,9 @@
-const files = import.meta.glob<{ url: string }>("../assets/*.asset.json", { eager: true, import: "default" });
+const files = import.meta.glob<string>("../assets/esplendor-*.jpg", { eager: true, import: "default" });
 
 export function img(name: string): string {
-  const found = files[`../assets/esplendor-${name}.jpg.asset.json`];
+  const found = files[`../assets/esplendor-${name}.jpg`];
   if (!found) throw new Error(`Imagem em falta: ${name}`);
-  return found.url;
+  return found;
 }
 
 export const WHATSAPP = "244973501560";
