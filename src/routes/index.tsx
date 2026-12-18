@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { BookingDialog } from "@/components/BookingDialog";
+import { PriceList } from "@/components/PriceList";
 import { HERO, PHONE_DISPLAY, SECTIONS, WHATSAPP, img } from "@/components/esplendor-data";
 import {
   Counter,
@@ -390,11 +391,17 @@ function Index() {
                       Serviços & Preços
                     </h3>
                     <p className="mt-2 text-sm text-muted-foreground">
-                      Deslize e toque num menu para o ver em tamanho grande.
+                      Valores em Kwanzas (Kz). Para confirmar disponibilidade, fale connosco pelo WhatsApp.
                     </p>
                   </div>
                 </div>
                 <div className="mt-8">
+                  <PriceList sectionId={s.id} />
+                </div>
+                <p className="mt-12 text-[11px] uppercase tracking-[0.35em] text-muted-foreground">
+                  Menus originais — toque para ampliar
+                </p>
+                <div className="mt-5">
                   {s.menus.length > 1 ? (
                     <GoldCarousel
                       items={s.menus}
