@@ -25,10 +25,13 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Cabeleireiro, tranças, barbearia, manicure, spa, maquilhagem e noivas. Agende a sua visita à Esplendor pelo WhatsApp.",
+          "Cabeleireiro, tranças, barbearia, manicure, spa, maquilhagem e noivas. Agende a sua visita à Esplendor online, escolhendo o dia e a hora.",
       },
       { property: "og:title", content: "Esplendor – Salão de Beleza" },
-      { property: "og:description", content: "Beleza, luxo e bem-estar. Agende pelo WhatsApp." },
+      {
+        property: "og:description",
+        content: "Beleza, luxo e bem-estar. Agende a sua visita online.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -391,7 +394,8 @@ function Index() {
                       Serviços & Preços
                     </h3>
                     <p className="mt-2 text-sm text-muted-foreground">
-                      Valores em Kwanzas (Kz). Para confirmar disponibilidade, fale connosco pelo WhatsApp.
+                      Valores em Kwanzas (Kz). Veja os horários livres e agende online; dúvidas pelo
+                      WhatsApp.
                     </p>
                   </div>
                 </div>
@@ -455,7 +459,7 @@ function Index() {
             A sua visita espera por si
           </h2>
           <p className="mt-6 font-light text-muted-foreground">
-            Escolha a secção, diga-nos o dia e finalize no WhatsApp.
+            Escolha a secção, o dia e a hora livre, e confirme em segundos.
           </p>
           <button
             onClick={() => book()}
@@ -484,10 +488,27 @@ function Index() {
               rel="noopener noreferrer"
               className="hover:text-primary"
             >
-              WhatsApp {PHONE_DISPLAY}
+              Dúvidas? WhatsApp {PHONE_DISPLAY}
             </a>
             <span className="hidden sm:inline">·</span>
             <span>© {new Date().getFullYear()} Esplendor – Salão de Beleza</span>
+            <a
+              href="/admin"
+              aria-label="Área administrativa"
+              title="Área administrativa"
+              className="opacity-30 transition hover:text-primary hover:opacity-100"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="h-3 w-3"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden
+              >
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              </svg>
+            </a>
           </div>
         </div>
       </footer>
@@ -496,7 +517,8 @@ function Index() {
         href={`https://wa.me/${WHATSAPP}`}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Falar no WhatsApp"
+        aria-label="Dúvidas? Fale connosco no WhatsApp"
+        title="Dúvidas? Fale connosco no WhatsApp"
         className="fixed bottom-5 right-5 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-gold text-primary-foreground shadow-[0_10px_30px_-5px_oklch(0.78_0.12_82/0.6)] transition hover:scale-110"
       >
         <span

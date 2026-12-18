@@ -135,15 +135,3 @@ export const SECTIONS: Section[] = [
 ];
 
 export const HERO = img("interior-vista-aerea-salao");
-
-export function buildWhatsAppLink(o: { sections: string[]; name: string; date: string; time: string; note: string }): string {
-  const lines = [
-    "Olá, Esplendor! ✨",
-    `Gostaria de agendar uma visita${o.name ? `. O meu nome é ${o.name}` : ""}.`,
-    `Secção: ${o.sections.join(", ")}`,
-  ];
-  if (o.date) lines.push(`Data preferida: ${o.date.split("-").reverse().join("/")}`);
-  if (o.time) lines.push(`Hora preferida: ${o.time}`);
-  if (o.note) lines.push(`Observações: ${o.note}`);
-  return `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(lines.join("\n"))}`;
-}
