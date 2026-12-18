@@ -12,6 +12,7 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { AdminAlert } from "../components/AdminAlert";
 
 function NotFoundComponent() {
   return (
@@ -81,11 +82,20 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { name: "theme-color", content: "#0a0908" },
       { title: "Esplendor – Salão de Beleza | Luanda" },
-      { name: "description", content: "Esplendor – Salão de Beleza: cabeleireiro, barbearia, spa, manicure, maquilhagem e noivas. Agende a sua visita online." },
+      {
+        name: "description",
+        content:
+          "Esplendor – Salão de Beleza: cabeleireiro, barbearia, spa, manicure, maquilhagem e noivas. Agende a sua visita online.",
+      },
       { name: "author", content: "Lovable" },
       { property: "og:title", content: "Esplendor – Salão de Beleza" },
-      { property: "og:description", content: "Esplendor – Salão de Beleza: cabeleireiro, barbearia, spa, manicure, maquilhagem e noivas. Agende a sua visita online." },
+      {
+        property: "og:description",
+        content:
+          "Esplendor – Salão de Beleza: cabeleireiro, barbearia, spa, manicure, maquilhagem e noivas. Agende a sua visita online.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },
@@ -103,6 +113,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
     ],
   }),
   shellComponent: RootShell,
@@ -132,6 +143,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
+      <AdminAlert />
     </QueryClientProvider>
   );
 }

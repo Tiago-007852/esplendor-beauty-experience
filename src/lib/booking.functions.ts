@@ -3,6 +3,7 @@ import { z } from "zod";
 import { SECTIONS } from "@/components/esplendor-data";
 import { MAX_DAYS_AHEAD, SLOTS, addDays, isClosed, nowInSalon, toMinutes } from "./schedule";
 import { cleanupExpired, isUniqueViolation, q } from "./db.server";
+import { notifyAdminDevices } from "./push.server";
 
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida");
 
@@ -124,6 +125,7 @@ export const createAppointment = createServerFn({ method: "POST" })
       );
       const id = rows[0]?.id;
       if (!id) throw new Error("insert returned no id");
+      await notifyAdminDevices();
       return { ok: true, id, date: data.date, time: data.time };
     } catch (e) {
       if (isUniqueViolation(e)) {

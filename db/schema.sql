@@ -41,3 +41,20 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   attempted_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS login_attempts_ip_idx ON login_attempts (ip, attempted_at);
+
+-- Dispositivos do admin que recebem notificações (Web Push)
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  endpoint text PRIMARY KEY CHECK (char_length(endpoint) <= 1000),
+  p256dh text,
+  auth text,
+  session_hash text,
+  user_agent text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_success_at timestamptz
+);
+
+-- Configurações internas (ex.: chaves VAPID geradas automaticamente)
+CREATE TABLE IF NOT EXISTS app_settings (
+  key text PRIMARY KEY,
+  value text NOT NULL
+);

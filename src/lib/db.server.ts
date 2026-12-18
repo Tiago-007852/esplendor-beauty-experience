@@ -39,6 +39,19 @@ const SCHEMA = [
     attempted_at timestamptz NOT NULL DEFAULT now()
   )`,
   `CREATE INDEX IF NOT EXISTS login_attempts_ip_idx ON login_attempts (ip, attempted_at)`,
+  `CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint text PRIMARY KEY CHECK (char_length(endpoint) <= 1000),
+    p256dh text,
+    auth text,
+    session_hash text,
+    user_agent text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_success_at timestamptz
+  )`,
+  `CREATE TABLE IF NOT EXISTS app_settings (
+    key text PRIMARY KEY,
+    value text NOT NULL
+  )`,
 ];
 
 /** Executa uma query parametrizada ($1, $2…), garantindo que o esquema existe. */

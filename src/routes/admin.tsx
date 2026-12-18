@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
+  BellOff,
+  BellRing,
   CalendarDays,
   Check,
   Clock,
@@ -21,6 +23,7 @@ import {
   adminLogout,
   deleteAppointment,
   getAdminSession,
+  getAppointmentsStamp,
   listAppointments,
   markAppointmentsSeen,
   updateAppointmentStatus,
@@ -28,6 +31,14 @@ import {
 } from "@/lib/admin.functions";
 import { STATUS_LABEL, addDays, formatDateLong } from "@/lib/schedule";
 import logo from "@/assets/brand/esplendor-logo.png";
+import {
+  disablePush,
+  enablePush,
+  getPushState,
+  registerSW,
+  syncPush,
+  type PushState,
+} from "@/lib/push-client";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -65,6 +76,7 @@ function Login() {
   const qc = useQueryClient();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const field =
@@ -75,9 +87,11 @@ function Login() {
     setBusy(true);
     setError(null);
     try {
-      const res = await adminLogin({ data: { email, password } });
-      if (res.ok) await qc.invalidateQueries({ queryKey: ["admin-session"] });
-      else setError(res.message);
+      const res = await adminLogin({ data: { email, password, remember } });
+      if (res.ok) {
+        localStorage.setItem("esp_admin_device", "1");
+        await qc.invalidateQueries({ queryKey: ["admin-session"] });
+      } else setError(res.message);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível entrar.");
     } finally {
@@ -116,6 +130,15 @@ function Login() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
+        </label>
+        <label className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={remember}
+            onChange={(e) => setRemember(e.target.checked)}
+            className="h-4 w-4 accent-[oklch(0.78_0.12_82)]"
+          />
+          Manter sessão neste dispositivo (30 dias)
         </label>
         {error && <p className="mt-4 text-sm text-destructive">{error}</p>}
         <button
@@ -179,8 +202,9 @@ function Dashboard({ email }: { email: string }) {
   const list = useQuery({
     queryKey: ["admin-appointments"],
     queryFn: () => listAppointments(),
-    refetchInterval: 15000,
+    refetchInterval: 30000,
     refetchIntervalInBackground: true,
+    refetchOnWindowFocus: true,
     retry: (n, err) => !(err instanceof Error && err.message.includes("UNAUTHORIZED")) && n < 2,
   });
 
@@ -190,11 +214,75 @@ function Dashboard({ email }: { email: string }) {
     }
   }, [list.error, qc]);
 
+  // Tempo real: verifica a cada 3 s se algo mudou e só então recarrega a lista.
+  const stamp = useQuery({
+    queryKey: ["admin-stamp"],
+    queryFn: () => getAppointmentsStamp(),
+    refetchInterval: 3000,
+    // Com o separador escondido não consulta (poupa a base de dados); as notificações
+    // do dispositivo e o regresso ao separador atualizam logo a lista.
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+  const lastStamp = useRef<string | null>(null);
   useEffect(() => {
-    if ("Notification" in window && Notification.permission === "default") {
-      void Notification.requestPermission();
+    const s = stamp.data?.stamp;
+    if (!s) return;
+    if (lastStamp.current !== null && lastStamp.current !== s) {
+      void qc.invalidateQueries({ queryKey: ["admin-appointments"] });
     }
-  }, []);
+    lastStamp.current = s;
+  }, [stamp.data, qc]);
+
+  // Notificações no dispositivo (mesmo com o painel fechado)
+  const [push, setPush] = useState<PushState | null>(null);
+  useEffect(() => {
+    localStorage.setItem("esp_admin_device", "1");
+    void registerSW()
+      ?.then(() => syncPush())
+      .then(() => getPushState())
+      .then(setPush)
+      .catch(() => getPushState().then(setPush));
+    if (!("serviceWorker" in navigator)) return;
+    const onMsg = (e: MessageEvent) => {
+      if (e.data?.type === "esplendor-booking")
+        void qc.invalidateQueries({ queryKey: ["admin-appointments"] });
+    };
+    navigator.serviceWorker.addEventListener("message", onMsg);
+    return () => navigator.serviceWorker.removeEventListener("message", onMsg);
+  }, [qc]);
+
+  async function togglePush() {
+    try {
+      if (push === "on") {
+        setPush(await disablePush());
+        setToast("Notificações desligadas neste dispositivo.");
+        return;
+      }
+      if (push === "ios-install") {
+        setToast(
+          "No iPhone: toque em Partilhar → «Adicionar ao ecrã principal», abra o painel a partir do ícone e ative aqui.",
+        );
+        return;
+      }
+      if (push === "unsupported") {
+        setToast("Este navegador não suporta notificações. Experimente o Chrome, Edge ou Firefox.");
+        return;
+      }
+      const s = await enablePush();
+      setPush(s);
+      setToast(
+        s === "on"
+          ? "Notificações ativas: este dispositivo avisa cada novo pedido, mesmo com o painel fechado."
+          : s === "denied"
+            ? "As notificações estão bloqueadas. Permita-as nas definições do navegador para este site."
+            : "As notificações não foram ativadas.",
+      );
+    } catch {
+      setToast("Não foi possível ativar as notificações neste dispositivo.");
+    }
+  }
 
   // Notificação de novos agendamentos
   useEffect(() => {
@@ -330,7 +418,13 @@ function Dashboard({ email }: { email: string }) {
     await refresh();
   }
   async function logout() {
+    try {
+      await disablePush();
+    } catch {
+      /* continua */
+    }
     await adminLogout();
+    localStorage.removeItem("esp_admin_device");
     await qc.invalidateQueries({ queryKey: ["admin-session"] });
   }
 
@@ -369,6 +463,23 @@ function Dashboard({ email }: { email: string }) {
                 </span>
               )}
             </button>
+            {push && (
+              <button
+                onClick={togglePush}
+                className={`flex h-10 items-center gap-2 border px-3 text-xs uppercase tracking-[0.15em] hover:border-primary ${push === "on" ? "border-primary/70 text-primary" : "border-border"}`}
+                aria-label={push === "on" ? "Desligar notificações" : "Ativar notificações"}
+                title={
+                  push === "on"
+                    ? "Notificações ativas neste dispositivo — clique para desligar"
+                    : "Receber aviso de novos pedidos neste dispositivo"
+                }
+              >
+                {push === "on" ? <BellRing className="h-4 w-4" /> : <BellOff className="h-4 w-4" />}
+                <span className="hidden md:inline">
+                  {push === "on" ? "Alertas ativos" : "Ativar alertas"}
+                </span>
+              </button>
+            )}
             <button
               onClick={() => refresh()}
               className="flex h-10 w-10 items-center justify-center border border-border hover:border-primary"
@@ -390,7 +501,7 @@ function Dashboard({ email }: { email: string }) {
       <main className="mx-auto max-w-6xl px-5 py-8">
         <h1 className="font-display text-4xl text-gold">Agendamentos</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {email} · atualiza automaticamente. Visitas de dias passados são apagadas sozinhas.
+          {email} · em tempo real. Visitas de dias passados são apagadas sozinhas.
         </p>
 
         <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
