@@ -10,6 +10,8 @@ import {
   MessageCircle,
   Phone,
   RefreshCw,
+  RotateCcw,
+  Search,
   ShieldCheck,
   Trash2,
   X,
@@ -133,7 +135,16 @@ function Login() {
   );
 }
 
-type Filter = "todas" | "pendente" | "confirmado" | "hoje";
+type Filter = "ativas" | "hoje" | "pendente" | "confirmado" | "concluido" | "cancelado";
+
+const isActive = (a: AdminAppointment) => a.status === "pendente" || a.status === "confirmado";
+
+const MOVED_TO: Partial<Record<AdminAppointment["status"], string>> = {
+  confirmado: "Visita confirmada.",
+  concluido: "Visita concluída — movida para «Concluídas».",
+  cancelado: "Visita cancelada — o horário ficou livre.",
+  pendente: "Visita reativada.",
+};
 
 function beep() {
   try {
@@ -159,8 +170,10 @@ function beep() {
 
 function Dashboard({ email }: { email: string }) {
   const qc = useQueryClient();
-  const [filter, setFilter] = useState<Filter>("todas");
+  const [filter, setFilter] = useState<Filter>("ativas");
   const [toast, setToast] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
   const known = useRef<Set<string> | null>(null);
 
   const list = useQuery({
@@ -216,12 +229,37 @@ function Dashboard({ email }: { email: string }) {
   const items = useMemo(() => list.data?.appointments ?? [], [list.data]);
   const unseen = items.filter((a) => !a.seen);
 
-  const shown = useMemo(
-    () =>
-      items.filter((a) =>
-        filter === "todas" ? true : filter === "hoje" ? a.date === today : a.status === filter,
-      ),
-    [items, filter, today],
+  const shown = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const digits = term.replace(/\D/g, "");
+    return items.filter((a) => {
+      const inFilter =
+        filter === "ativas"
+          ? isActive(a)
+          : filter === "hoje"
+            ? a.date === today && isActive(a)
+            : a.status === filter;
+      if (!inFilter) return false;
+      if (!term) return true;
+      return (
+        a.name.toLowerCase().includes(term) ||
+        a.services.some((s) => s.toLowerCase().includes(term)) ||
+        (a.email ?? "").toLowerCase().includes(term) ||
+        (digits.length >= 3 && a.phone.replace(/\D/g, "").includes(digits))
+      );
+    });
+  }, [items, filter, today, search]);
+
+  const counts = useMemo(
+    () => ({
+      ativas: items.filter(isActive).length,
+      hoje: items.filter((a) => a.date === today && isActive(a)).length,
+      pendente: items.filter((a) => a.status === "pendente").length,
+      confirmado: items.filter((a) => a.status === "confirmado").length,
+      concluido: items.filter((a) => a.status === "concluido").length,
+      cancelado: items.filter((a) => a.status === "cancelado").length,
+    }),
+    [items, today],
   );
 
   const groups = useMemo(() => {
@@ -232,15 +270,60 @@ function Dashboard({ email }: { email: string }) {
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["admin-appointments"] });
 
+  type ListData = Awaited<ReturnType<typeof listAppointments>>;
+  const patchLocal = (fn: (list: AdminAppointment[]) => AdminAppointment[]) => {
+    const prev = qc.getQueryData<ListData>(["admin-appointments"]);
+    if (prev)
+      qc.setQueryData<ListData>(["admin-appointments"], {
+        ...prev,
+        appointments: fn(prev.appointments),
+      });
+    return prev;
+  };
+
   async function setStatus(a: AdminAppointment, status: AdminAppointment["status"]) {
-    const res = await updateAppointmentStatus({ data: { id: a.id, status } });
-    if (!res.ok) setToast(res.message);
-    await refresh();
+    if (
+      status === "cancelado" &&
+      !confirm(`Cancelar a visita de ${a.name} (${a.time})? O horário fica livre.`)
+    )
+      return;
+    setBusyId(a.id);
+    await qc.cancelQueries({ queryKey: ["admin-appointments"] });
+    // Atualiza já no ecrã: a visita sai da lista atual e vai para a secção certa.
+    const prev = patchLocal((list) =>
+      list.map((x) => (x.id === a.id ? { ...x, status, seen: true } : x)),
+    );
+    try {
+      const res = await updateAppointmentStatus({ data: { id: a.id, status } });
+      if (!res.ok) {
+        if (prev) qc.setQueryData(["admin-appointments"], prev);
+        setToast(res.message);
+      } else {
+        setToast(MOVED_TO[status] ?? null);
+      }
+    } catch {
+      if (prev) qc.setQueryData(["admin-appointments"], prev);
+      setToast("Não foi possível guardar. Verifique a ligação e tente de novo.");
+    } finally {
+      setBusyId(null);
+      await refresh();
+    }
   }
   async function remove(a: AdminAppointment) {
     if (!confirm(`Apagar a visita de ${a.name} (${a.time})?`)) return;
-    await deleteAppointment({ data: { id: a.id } });
-    await refresh();
+    setBusyId(a.id);
+    await qc.cancelQueries({ queryKey: ["admin-appointments"] });
+    const prev = patchLocal((list) => list.filter((x) => x.id !== a.id));
+    try {
+      await deleteAppointment({ data: { id: a.id } });
+      setToast("Visita apagada.");
+    } catch {
+      if (prev) qc.setQueryData(["admin-appointments"], prev);
+      setToast("Não foi possível apagar. Tente de novo.");
+    } finally {
+      setBusyId(null);
+      await refresh();
+    }
   }
   async function markAllSeen() {
     await markAppointmentsSeen({ data: { ids: unseen.map((a) => a.id) } });
@@ -254,14 +337,11 @@ function Dashboard({ email }: { email: string }) {
   const dayLabel = (d: string) =>
     d === today ? "Hoje" : d === addDays(today, 1) ? "Amanhã" : formatDateLong(d);
 
-  const stats = [
-    { label: "Próximas visitas", value: items.filter((a) => a.status !== "cancelado").length },
-    {
-      label: "Hoje",
-      value: items.filter((a) => a.date === today && a.status !== "cancelado").length,
-    },
-    { label: "Por confirmar", value: items.filter((a) => a.status === "pendente").length },
-    { label: "Novas", value: unseen.length },
+  const stats: { label: string; value: number; filter?: Filter }[] = [
+    { label: "Próximas visitas", value: counts.ativas, filter: "ativas" },
+    { label: "Hoje", value: counts.hoje, filter: "hoje" },
+    { label: "Por confirmar", value: counts.pendente, filter: "pendente" },
+    { label: "Concluídas", value: counts.concluido, filter: "concluido" },
   ];
 
   return (
@@ -315,33 +395,55 @@ function Dashboard({ email }: { email: string }) {
 
         <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
           {stats.map((s) => (
-            <div key={s.label} className="border border-border bg-card p-4">
+            <button
+              key={s.label}
+              onClick={() => s.filter && setFilter(s.filter)}
+              className={`border bg-card p-4 text-left transition hover:border-primary/60 ${filter === s.filter ? "border-primary/70" : "border-border"}`}
+            >
               <p className="font-display text-3xl text-gold">{s.value}</p>
               <p className="mt-1 text-xs uppercase tracking-[0.2em] text-muted-foreground">
                 {s.label}
               </p>
-            </div>
+            </button>
           ))}
         </div>
 
-        <div className="mt-6 flex flex-wrap gap-2">
-          {(
-            [
-              ["todas", "Todas"],
-              ["hoje", "Hoje"],
-              ["pendente", "Por confirmar"],
-              ["confirmado", "Confirmadas"],
-            ] as [Filter, string][]
-          ).map(([k, l]) => (
-            <button
-              key={k}
-              onClick={() => setFilter(k)}
-              aria-pressed={filter === k}
-              className={`border px-4 py-2 text-xs uppercase tracking-[0.2em] transition ${filter === k ? "border-primary bg-primary/10 text-primary" : "border-border hover:border-primary/60"}`}
-            >
-              {l}
-            </button>
-          ))}
+        <div className="mt-6 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ["ativas", "Ativas"],
+                ["hoje", "Hoje"],
+                ["pendente", "Por confirmar"],
+                ["confirmado", "Confirmadas"],
+                ["concluido", "Concluídas"],
+                ["cancelado", "Canceladas"],
+              ] as [Filter, string][]
+            ).map(([k, l]) => (
+              <button
+                key={k}
+                onClick={() => setFilter(k)}
+                aria-pressed={filter === k}
+                className={`flex items-center gap-2 border px-4 py-2 text-xs uppercase tracking-[0.2em] transition ${filter === k ? "border-primary bg-primary/10 text-primary" : "border-border hover:border-primary/60"}`}
+              >
+                {l}
+                <span className="font-sans text-[10px] tracking-normal text-muted-foreground">
+                  {counts[k]}
+                </span>
+              </button>
+            ))}
+          </div>
+          <label className="relative block lg:w-64">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Procurar nome, telefone…"
+              aria-label="Procurar agendamentos"
+              className="w-full border border-border bg-background/60 py-2 pl-9 pr-3 text-sm outline-hidden focus:border-primary"
+            />
+          </label>
         </div>
 
         {list.isPending ? (
@@ -360,9 +462,13 @@ function Dashboard({ email }: { email: string }) {
         ) : groups.length === 0 ? (
           <div className="mt-8 border border-dashed border-border p-10 text-center text-muted-foreground">
             <CalendarDays className="mx-auto mb-3 h-8 w-8 text-primary" />
-            {filter === "todas"
-              ? "Ainda não há visitas agendadas. Os novos pedidos do site aparecem aqui."
-              : "Nenhuma visita neste filtro."}
+            {search.trim()
+              ? "Nenhuma visita corresponde à pesquisa."
+              : filter === "ativas"
+                ? "Não há visitas por atender. Os novos pedidos do site aparecem aqui."
+                : filter === "concluido"
+                  ? "Ainda não há visitas concluídas. Ao marcar uma visita como concluída, ela passa para aqui."
+                  : "Nenhuma visita neste filtro."}
           </div>
         ) : (
           <div className="mt-8 space-y-10">
@@ -377,7 +483,13 @@ function Dashboard({ email }: { email: string }) {
                 </h2>
                 <div className="space-y-3">
                   {list.map((a) => (
-                    <Card key={a.id} a={a} onStatus={setStatus} onDelete={remove} />
+                    <Card
+                      key={a.id}
+                      a={a}
+                      busy={busyId === a.id}
+                      onStatus={setStatus}
+                      onDelete={remove}
+                    />
                   ))}
                 </div>
               </section>
@@ -415,10 +527,12 @@ const STATUS_STYLE: Record<string, string> = {
 
 function Card({
   a,
+  busy,
   onStatus,
   onDelete,
 }: {
   a: AdminAppointment;
+  busy: boolean;
   onStatus: (a: AdminAppointment, s: AdminAppointment["status"]) => void;
   onDelete: (a: AdminAppointment) => void;
 }) {
@@ -426,7 +540,7 @@ function Card({
   const waNumber = wa.length === 9 ? `244${wa}` : wa;
   return (
     <article
-      className={`relative border bg-card p-5 transition ${!a.seen ? "border-primary shadow-[0_0_0_1px_oklch(0.78_0.12_82/0.4)]" : "border-border"} ${a.status === "cancelado" ? "opacity-60" : ""}`}
+      className={`relative border bg-card p-5 transition ${!a.seen ? "border-primary shadow-[0_0_0_1px_oklch(0.78_0.12_82/0.4)]" : "border-border"} ${a.status === "cancelado" ? "opacity-60" : ""} ${busy ? "pointer-events-none opacity-60" : ""}`}
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
         <div className="flex w-20 shrink-0 items-center gap-2 font-display text-3xl text-gold">
@@ -486,15 +600,24 @@ function Card({
                 <Check className="h-3.5 w-3.5" /> Confirmar
               </button>
             )}
-            {a.status === "confirmado" && (
+            {(a.status === "confirmado" || a.status === "pendente") && (
               <button
                 onClick={() => onStatus(a, "concluido")}
                 className="flex h-9 items-center gap-1 border border-border px-2.5 text-xs hover:border-sky-400"
+                title="Marcar como concluída"
               >
-                Concluída
+                <Check className="h-3.5 w-3.5" /> Concluída
               </button>
             )}
-            {a.status !== "cancelado" ? (
+            {a.status === "concluido" ? (
+              <button
+                onClick={() => onStatus(a, "confirmado")}
+                className="flex h-9 items-center gap-1 border border-border px-2.5 text-xs hover:border-primary"
+                title="Voltar a pôr nas visitas ativas"
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Reabrir
+              </button>
+            ) : a.status !== "cancelado" ? (
               <button
                 onClick={() => onStatus(a, "cancelado")}
                 className="flex h-9 items-center gap-1 border border-border px-2.5 text-xs hover:border-destructive"
